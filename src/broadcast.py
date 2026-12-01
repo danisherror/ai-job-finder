@@ -28,11 +28,11 @@ SHORT_REASON = {f"{GRAD_YEAR} batch": f"🎯 {GRAD_YEAR} batch", "campus / gradu
                 "fresher role (0 years)": "0 years"}
 
 WELCOME = ("👋 <b>Welcome!</b> You're subscribed.\n\n"
-           "Every morning by 7 AM IST you'll get the new <b>software internships</b> and "
+           "Every 3 days, by 7 AM IST, you'll get the new <b>software internships</b> and "
            f"<b>jobs for {GRAD_YEAR} graduates</b> open to people in India, from company career sites, "
            "job boards and Indian job portals.\n\n"
            "Below is everything from the last 2 weeks. /help shows what else I can do.")
-HELP = (f"I send new software internships and jobs for {GRAD_YEAR} graduates in India every morning by 7 AM IST.\n\n"
+HELP = (f"I send new software internships and jobs for {GRAD_YEAR} graduates in India every 3 days, by 7 AM IST.\n\n"
         "<b>Find jobs</b>\n"
         "/latest · the last 2 weeks' jobs as a file\n"
         "/search react · jobs matching words (title, company or place)\n"

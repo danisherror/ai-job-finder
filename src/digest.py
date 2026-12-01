@@ -420,7 +420,7 @@ def send_digest(conn, profile: Profile, run_id: str | None, dry_run: bool = Fals
     with conn:  # no carry-over: what didn't fit today is only in the CSV
         conn.executemany("UPDATE matches SET delivery = 'overflow' WHERE id = ?", [(r["id"],) for r in overflow])
     try:
-        telegram.send_message(chat, foot + (f"\n⚠ {failed} job(s) failed to send; will retry tomorrow" if failed else ""),
+        telegram.send_message(chat, foot + (f"\n⚠ {failed} job(s) failed to send; will retry next run" if failed else ""),
                               quiet=True)
     except telegram.TelegramError:
         pass  # the jobs themselves were delivered

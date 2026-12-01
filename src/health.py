@@ -13,7 +13,7 @@ from src import rules, store, telegram
 from src.models import Profile
 
 HEALTH_EVERY_DAYS = 7
-STALE_RUN_HOURS = 26     # no finished run for this long → alert (checked by the hourly job)
+STALE_RUN_HOURS = 76     # runs are every 3rd day: alert when one is overdue (checked by the hourly job)
 
 
 def e(text) -> str:

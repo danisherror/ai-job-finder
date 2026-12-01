@@ -192,11 +192,13 @@ def test_stale_daily_run_alerts(conn, owner):
     store.finish_run(conn, run_id, "done")
     health.check_stale(conn)
     assert owner == []
-    two_days_ago = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
-    conn.execute("UPDATE runs SET finished = ?", (two_days_ago,))
-    conn.commit()
-    health.check_stale(conn)
-    assert len(owner) == 1 and "hasn't finished" in owner[0]
+    for days, alerts in ((2, 0), (4, 1)):   # runs are every 3rd day: 2 days is normal, 4 is overdue
+        finished = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        conn.execute("UPDATE runs SET finished = ?", (finished,))
+        conn.commit()
+        health.check_stale(conn)
+        assert len(owner) == alerts
+    assert "hasn't finished" in owner[0]
 
 
 def test_alert_without_operator_chat_is_printed(conn, monkeypatch, capsys):

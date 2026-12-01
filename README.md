@@ -1,6 +1,6 @@
 # AI Job Finder
 
-Collects tech jobs every morning from company job boards (Greenhouse, Lever, Ashby, SmartRecruiters, Workday,
+Collects tech jobs every 3 days from company job boards (Greenhouse, Lever, Ashby, SmartRecruiters, Workday,
 Workable, Oracle Cloud HCM, Eightfold, Rippling, Jibe, SuccessFactors and more), big employers' own career sites
 (Amazon, Google, Apple, IBM, Goldman Sachs, Wipro, HCLTech, Uber, ...), Indian job portals (LinkedIn, Naukri via
 AmbitionBox, Foundit, Hirist, Instahyre, TimesJobs, Shine, Cutshort, Wellfound, Internshala, Freshersworld,
@@ -13,7 +13,7 @@ Design: `AI_Job_Finder_Project_Report.md`. Build plan and status: `PLAN.md`.
 
 ## Architecture
 
-The tool runs on three free services, so this Mac can stay off: **GitHub Actions** collects jobs every morning,
+The tool runs on three free services, so this Mac can stay off: **GitHub Actions** collects jobs every 3 days,
 **Turso** (a hosted SQLite database) stores everything, and **Vercel** runs the Telegram bot.
 
 ```mermaid
@@ -25,7 +25,7 @@ flowchart LR
         remote["Remote boards and APIs<br/>Remote OK, Jooble, YC, ..."]
     end
 
-    subgraph gha["GitHub Actions (daily.yml, 6:45 AM IST)"]
+    subgraph gha["GitHub Actions (daily.yml, 6:45 AM IST every 3rd day)"]
         daily["src.main daily"]
         collect["1. Collect<br/>src/collect/* + normalize.py<br/>one adapter per source type"]
         replica[("local copy<br/>private/replica/jobs.db")]
@@ -60,7 +60,7 @@ flowchart LR
     tgapi --> users
 ```
 
-**How the jobs get collected and stored.** At 6:45 AM IST GitHub starts the `daily` workflow on one of its
+**How the jobs get collected and stored.** At 6:45 AM IST on every 3rd day of the month (1st, 4th, 7th, ...) GitHub starts the `daily` workflow on one of its
 servers. It installs the project, opens Turso with `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` (repo secrets) and
 pulls a local copy of the database (`TURSO_REPLICA`). Each source in `config/sources.yaml` is fetched by its
 adapter, cleaned up by `normalize.py` (city, work mode, India eligibility, experience), and new or changed jobs are
@@ -142,7 +142,7 @@ No Claude login or Telegram setup is needed for this.
 
 ## Share the bot (no setup per person)
 
-Anyone who opens the bot and taps **Start** is subscribed. Every morning the daily run sends all subscribers the
+Anyone who opens the bot and taps **Start** is subscribed. Every 3 days the scheduled run sends all subscribers the
 same two lists, with no profile and no AI: new **software internships** and new **jobs for 2027 graduates** open
 to people in India (any city, or remote). They use the rules behind `india_internships.csv` and
 `graduates_2027.csv`; an internship appears only in the first list. Each list shows up to 25 jobs a day

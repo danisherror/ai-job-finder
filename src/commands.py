@@ -96,7 +96,7 @@ def my_settings(conn, chat_id: int) -> list[str]:
         until = datetime.fromisoformat(sub["paused_until"]).astimezone(tz()).strftime("%a %d %b")
         status = f"⏸ paused until {until} (/resume)"
     else:
-        status = "▶️ on, every morning by 7 AM"
+        status = "▶️ on, every 3 days by 7 AM"
     watching = ", ".join(store.watches(conn, chat_id)) or "no companies"
     applied = len(store.applied_jobs(conn, chat_id))
     return ["<b>👤 You</b>",
@@ -202,7 +202,7 @@ def cmd_resume(conn, chat_id, arg, message):
     if not _subscribed(conn, chat_id):
         return
     store.set_paused_until(conn, chat_id, None)
-    send_to(conn, chat_id, ["▶️ Daily lists are back on from tomorrow morning. /latest shows what you missed."])
+    send_to(conn, chat_id, ["▶️ Lists are back on from the next run. /latest shows what you missed."])
 
 
 def companies_like(conn, name: str, limit: int = 3) -> list[str]:
