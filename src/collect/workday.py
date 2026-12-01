@@ -17,6 +17,10 @@ from src.models import Job, Source
 PAGE = 20          # Workday's maximum page size
 MAX_JOBS = 1000    # safety cap per company
 DETAIL_DELAY = 0.2
+# Since late 2026 Workday answers HTTP 429 to GitHub's servers (not to a home connection), and waiting
+# doesn't help: each site burned 5 minutes of retries, enough to push the daily run past its time limit.
+# So give up at the first 429; the next daily run tries again.
+RATE_LIMIT_RETRIES = 1
 _LOCALE_RE = re.compile(r"^[a-z]{2}-[A-Z]{2}$")
 _INDIA_RE = re.compile(r"\bindia\b", re.I)   # "India, Pune" and "Bengaluru, Karnataka, India", not "Indiana"
 _IND_CODE_RE = re.compile(r"^IND\b")          # Broadcom's "IND-Bangalore Electronic City"
@@ -67,7 +71,8 @@ def _india_facet(facets: list[dict]) -> tuple[int, tuple[str, list[str]]] | None
 
 def fetch(source: Source, known: frozenset[str] = frozenset()) -> list[Job]:
     api, public = site_urls(source.board)
-    first = post_json(f"{api}/jobs", {"appliedFacets": {}, "limit": 1, "offset": 0, "searchText": ""})
+    first = post_json(f"{api}/jobs", {"appliedFacets": {}, "limit": 1, "offset": 0, "searchText": ""},
+                      rate_limit_retries=RATE_LIMIT_RETRIES)
     facet = india_facet(first.get("facets") or [])
     if not facet:
         return []  # no India locations on this site
@@ -76,7 +81,8 @@ def fetch(source: Source, known: frozenset[str] = frozenset()) -> list[Job]:
     cap = source.max_jobs or MAX_JOBS
     total, offset = None, 0
     while offset < min(total if total is not None else cap, cap):
-        data = post_json(f"{api}/jobs", {"appliedFacets": applied, "limit": PAGE, "offset": offset, "searchText": ""})
+        data = post_json(f"{api}/jobs", {"appliedFacets": applied, "limit": PAGE, "offset": offset, "searchText": ""},
+                         rate_limit_retries=RATE_LIMIT_RETRIES)
         if total is None:
             total = data.get("total") or 0   # later pages report 0
         items = data.get("jobPostings") or []
@@ -88,7 +94,7 @@ def fetch(source: Source, known: frozenset[str] = frozenset()) -> list[Job]:
             detail = None
             if job_id(raw) not in known:
                 time.sleep(DETAIL_DELAY)
-                detail = get_json(api + raw["externalPath"]).get("jobPostingInfo")
+                detail = get_json(api + raw["externalPath"], rate_limit_retries=RATE_LIMIT_RETRIES).get("jobPostingInfo")
             jobs.append(to_job(raw, detail, source, public))
         offset += len(items)
     return jobs

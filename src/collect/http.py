@@ -26,9 +26,10 @@ class SourceError(Exception):
         self.reason = reason
 
 
-def get_json(url: str, params: dict | None = None, headers: dict | None = None):
+def get_json(url: str, params: dict | None = None, headers: dict | None = None,
+             rate_limit_retries: int = RATE_LIMIT_RETRIES):
     """GET a URL and return parsed JSON, retrying temporary failures with backoff."""
-    return _request("GET", url, params=params, headers=headers)
+    return _request("GET", url, params=params, headers=headers, rate_limit_retries=rate_limit_retries)
 
 
 def get_text(url: str, params: dict | None = None, headers: dict | None = None,
@@ -39,9 +40,9 @@ def get_text(url: str, params: dict | None = None, headers: dict | None = None,
     return _request("GET", url, params=params, as_text=True, headers=headers, rate_limit_retries=rate_limit_retries)
 
 
-def post_json(url: str, body: dict, headers: dict | None = None):
+def post_json(url: str, body: dict, headers: dict | None = None, rate_limit_retries: int = RATE_LIMIT_RETRIES):
     """POST a JSON body and return parsed JSON (Workday's search works this way)."""
-    return _request("POST", url, body=body, headers=headers)
+    return _request("POST", url, body=body, headers=headers, rate_limit_retries=rate_limit_retries)
 
 
 def post_form(url: str, form: dict, headers: dict | None = None):
