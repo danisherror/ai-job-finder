@@ -23,6 +23,8 @@
 #   sapsf: the SuccessFactors site URL plus its India filter, e.g. https://careers.wipro.com?location=India
 #   sitemap: the sitemap URL that lists the job pages, e.g. https://jobs.uber.com/en/jobs/sitemap.xml
 # SmartRecruiters and Workday only collect India jobs, and fetch each new job's page once (first scan is slow).
+# A job's key includes its source's board, so editing a board makes every job from it come back as "new"
+# (and go out again in the bot's list). To search more pages or keywords, add a separate source instead.
 # max_jobs: optional cap on India jobs read per scan for Workday, Oracle and Eightfold (default 1,000).
 
 # --- A. Indian companies ---
@@ -309,13 +311,14 @@
 - {name: Shine,             type: shine,       board: "software engineer|software developer|data engineer|data scientist"}  # its API returned HTTP 502 for a while on 2026-10-25
 - {name: Cutshort,          type: cutshort,    board: ""}              # ~36,000 tech job pages in its sitemap; 200 new a scan
 - {name: Wellfound,         type: wellfound,   board: "software-engineer|backend-engineer|frontend-engineer|full-stack-engineer|data-scientist|data-engineer|machine-learning-engineer|devops-engineer|mobile-engineer"}  # ~30 per role; some are outside India
-- {name: Internshala,       type: internshala, board: "internships/computer-science-internship|internships/software-development-internship|internships/web-development-internship|internships/data-science-internship|jobs/software-development-jobs|jobs/web-development-jobs|jobs/data-science-jobs|internships/work-from-home-teaching-internships|jobs/teaching-jobs/work-from-home"}  # fresher jobs and internships; online teaching for /filters type teaching
+- {name: Internshala,       type: internshala, board: "internships/computer-science-internship|internships/software-development-internship|internships/web-development-internship|internships/data-science-internship|jobs/software-development-jobs|jobs/web-development-jobs|jobs/data-science-jobs"}  # fresher jobs and internships
 - {name: Freshersworld,     type: freshersworld, board: "jobs/category/it-software-job-vacancies", active: false}  # fresher jobs; 100 newest a scan; off: blocks GitHub's servers
 - {name: Unstop,            type: unstop,      board: "jobs|internships"}  # campus and fresher hiring, all fields
 # Teaching and education jobs, for subscribers who choose /filters type teaching. Kept apart from the software
 # searches above so each keeps its own page limits. Counts are what one search found on 2026-12-02.
 # Left out: TimesJobs (its search is too loose: ~290 results a keyword, almost none teaching) and LinkedIn
 # (returned nothing that day, also for software keywords).
+- {name: Internshala Teaching, type: internshala, board: "internships/work-from-home-teaching-internships|jobs/teaching-jobs/work-from-home"}  # ~50, nearly all remote
 - {name: Foundit Teaching,  type: foundit,     board: "teacher|tutor|science teacher|academic content"}  # ~250 teacher, ~50 tutor (12 remote)
 - {name: Shine Teaching,    type: shine,       board: "online tutor|online teacher|work from home teacher|biology teacher|science teacher|curriculum developer"}  # 30-70 each
 - {name: Careerjet Teaching, type: careerjet,  board: "online teacher|work from home teacher|biology teacher|science teacher"}  # 5-15 each
