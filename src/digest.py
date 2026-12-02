@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from src import store, telegram
 from src.config import ROOT
 from src.models import Profile
-from src.rules import graduate_fit, is_software_role, title_level
+from src.rules import graduate_fit, is_software_role, is_teaching_role, title_level
 
 EXPORTS = ROOT / "private" / "exports"
 FIRST_LIST_MAX = 10
@@ -282,9 +282,12 @@ def graduate_reason(r, year: int = GRAD_YEAR) -> str | None:
 
 
 def bot_list(r) -> tuple[str, str | None]:
-    """Which subscriber list a job belongs on, from its text: ("internship", None), ("graduate", reason) or
-    ("", None). Being open and India-eligible is assumed here; pick_lists checks those itself."""
+    """Which subscriber list a job belongs on, from its text: ("teaching", None), ("internship", None),
+    ("graduate", reason) or ("", None). Being open and India-eligible is assumed here; pick_lists checks those
+    itself. Teaching comes first: an "Online Coding Faculty" job is teaching, not a software job."""
     row = {**dict(r), "lifecycle": "open", "india_eligible": "yes"}
+    if is_teaching_role(row["title"]):
+        return "teaching", None
     if is_india_internship(row):
         return "internship", None
     if reason := graduate_reason(row):
@@ -306,14 +309,19 @@ def label_jobs(conn) -> int:
     """Store each job's list (bot_list) so the bot can pick jobs without reading descriptions, which is
     slow over the network. New and changed jobs have no label yet. Returns the number labelled."""
     version = _list_rules_version()
-    if store.get_state(conn, "list_rules_version") != version:
-        with conn:
-            conn.execute("UPDATE jobs SET list_kind = NULL")
-    rows = conn.execute("""SELECT job_key, title, description, experience_min, experience_max FROM jobs
-                           WHERE list_kind IS NULL""").fetchall()
-    store.set_list_labels(conn, [[r["job_key"], *bot_list(r)] for r in rows])
+    sql = "SELECT job_key, title, description, experience_min, experience_max, list_kind, grad_reason FROM jobs"
+    if store.get_state(conn, "list_rules_version") == version:
+        sql += " WHERE list_kind IS NULL"
+    # When the rules changed every job is worked out again, but only the ones whose list changed are written:
+    # each rewritten row costs Turso sync quota (the replica downloads it again).
+    changed = []
+    for r in conn.execute(sql).fetchall():
+        kind, reason = bot_list(r)
+        if (r["list_kind"], r["grad_reason"]) != (kind, reason):
+            changed.append([r["job_key"], kind, reason])
+    store.set_list_labels(conn, changed)
     store.set_state(conn, "list_rules_version", version)
-    return len(rows)
+    return len(changed)
 
 
 def grad_reason_order(year: int = GRAD_YEAR) -> list[str]:

@@ -39,7 +39,8 @@ class FakeSend:
 
 
 def test_lists_split_internships_from_graduate_jobs(conn):
-    internships, graduates = broadcast.pick_lists(conn)
+    internships, graduates, teaching = broadcast.pick_lists(conn)
+    assert teaching == []
     assert [r["title"] for r in internships] == ["Software Engineering Intern"]
     assert [(r["title"], why) for r, why in graduates] == [("2027 Campus Hire - Software Engineer", "2027 batch")]
 
@@ -62,7 +63,8 @@ def test_morning_list_goes_to_every_subscriber_once_a_day(conn, monkeypatch):
 def test_next_morning_only_has_jobs_first_seen_since(conn, monkeypatch):
     monkeypatch.setattr(telegram, "send_message", FakeSend())
     store.set_state(conn, "broadcast_since", store.now())
-    msgs, table = broadcast.build_messages(conn, *broadcast.pick_lists(conn, store.get_state(conn, "broadcast_since")))
+    internships, graduates, teaching = broadcast.pick_lists(conn, store.get_state(conn, "broadcast_since"))
+    msgs, table = broadcast.build_messages(conn, internships, graduates, teaching=teaching)
     assert table is None
     assert "Nothing new today" in msgs[0] and "Nothing new today" in msgs[1]
 
@@ -105,7 +107,7 @@ def test_same_posting_in_several_cities_is_listed_once(conn):
     store.save_source_result(conn, store.start_run(conn), SRC, store.now(), more)
     conn.execute("UPDATE jobs SET backfill = 0, lifecycle = 'open'")  # this scan didn't list the first jobs
     conn.commit()
-    internships, _ = broadcast.pick_lists(conn)
+    internships, _, _ = broadcast.pick_lists(conn)
     assert len(internships) == 1
     assert "(+2 more places)" in broadcast.job_line(internships[0], "https://x.test/1")
 
@@ -170,3 +172,14 @@ def test_only_the_owner_menu_lists_active(monkeypatch):
     assert "scope" not in everyone and "active" not in [c["command"] for c in everyone["commands"]]
     assert owner["scope"] == {"type": "chat", "chat_id": 1}
     assert "active" in [c["command"] for c in owner["commands"]]
+
+
+def test_new_rules_rewrite_only_jobs_whose_list_changed(conn):
+    from src import digest
+    assert digest.label_jobs(conn) == 5                   # new jobs: every one is labelled
+    assert digest.label_jobs(conn) == 0
+    store.set_state(conn, "list_rules_version", "older rules")
+    assert digest.label_jobs(conn) == 0                   # worked out again, but nothing changed: no writes
+    conn.execute("UPDATE jobs SET list_kind = 'graduate' WHERE title = 'Software Engineering Intern'")
+    store.set_state(conn, "list_rules_version", "older rules")
+    assert digest.label_jobs(conn) == 1

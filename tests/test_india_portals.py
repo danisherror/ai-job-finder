@@ -210,6 +210,17 @@ def test_internshala_internships_and_jobs():
                 assert job.experience_min == 0 and (job.salary is None or "stipend" in job.salary)
 
 
+def test_internshala_work_from_home_job_without_a_place_is_remote():
+    card = {"id": "1", "kind": "job", "href": "/job/detail/remote-part-time-online-tutor-job-at-acme1796", "title":
+            "Online Tutor", "company": "Acme", "place": "", "pay": "", "about": "Teach maths.", "skills": [],
+            "exp": "", "posted": "1 day ago"}
+    assert ip.internshala_job(card, src("internshala")).work_mode == "remote"
+    fresher = card | {"href": "/job/detail/fresher-remote-online-teacher-job-at-acme1795"}
+    assert ip.internshala_job(fresher, src("internshala")).work_mode == "remote"
+    office = card | {"href": "/job/detail/maths-teacher-job-in-pune-at-acme1797"}
+    assert ip.internshala_job(office, src("internshala")).work_mode != "remote"
+
+
 def test_themuse_jobs_keep_their_real_place():
     jobs = [ip.themuse_job(raw, src("themuse")) for raw in load("themuse_jobs.json")["results"]]
     for job in jobs:

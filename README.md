@@ -155,7 +155,7 @@ Bot commands (`/help` lists them in the bot):
 | `/start`, `/stop` | subscribe (and get the last 2 weeks' jobs as a CSV), unsubscribe |
 | `/latest` | the last 2 weeks' jobs as a CSV, narrowed by their filters |
 | `/search react`, `/city pune` | open jobs (last 30 days) matching words, or in a city (`/city remote` too), as a CSV |
-| `/filters` | their daily list and `/latest` only for some cities and/or only internships or only jobs |
+| `/filters` | their daily list and `/latest` only for some cities (or remote) and/or only internships or only jobs; `/filters type teaching` swaps the software lists for teaching, tutoring and education jobs |
 | `/watch google`, `/unwatch` | new jobs at that company go at the top of their daily list |
 | `/pause 7`, `/resume` | no daily list for N days (up to 60) |
 | `/a_123`, `/u_123`, `/applied` | each job in the daily list ends with a tappable `/a_<number>` (also the CSV's `id` column) to mark it applied; `/applied` lists them |

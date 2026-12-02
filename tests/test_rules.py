@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from src.models import Job, Profile
-from src.rules import batch_years, graduate_fit, is_software_role, passes_rules, title_level
+from src.rules import batch_years, graduate_fit, is_software_role, is_teaching_role, passes_rules, title_level
 
 NOW = datetime(2026, 10, 24, tzinfo=timezone.utc)
 
@@ -125,3 +125,32 @@ def test_is_software_role(title, text, expected):
 
 def test_batch_years_reads_short_year_ranges():
     assert batch_years("Engineer - RF SW - M.Tech - Communication background - 2025/26") == {2025, 2026}
+
+
+@pytest.mark.parametrize("title, expected", [
+    ("Online Tutor", True),
+    ("Teacher | Chemistry", True),
+    ("Online Montessori Pre - School Teacher.", True),
+    ("Teaching Assistant", True),
+    ("Online Coding Faculty", True),                       # teaching wins over the software word
+    ("Subject Matter Expert (SME)", True),
+    ("Financial Curriculum And Learning Design", True),
+    ("Academics Associate Mathematics K12", True),
+    ("Teaching Intern", True),
+    ("Technical Curriculum Developer, Platform - EMEA", False),  # no teaching word, and a software one
+    ("Account Executive, Higher Education (Texas)", False),
+    ("Academic Counsellor", False),                        # edtech sales
+    ("Principal Specialist- Curriculum Design & Capacity Building", False),  # lead role
+    ("Full Stack Software Engineer, Education", False),
+    ("Software Engineering Intern", False),
+    ("Trainee Software Engineer", False),
+    ("CAD Engineer - AI Trainer", False),
+    ("Punjabi AI Translation Trainer", False),
+    ("Corporate Trainer", True),
+    ("Biology Subject Matter Expert", True),
+    ("Windows Subject Matter Expert - SME", False),          # corporate SME work
+    ("IPDRG QCA / Subject Matter Expert (SME) – US Healthcare", False),
+    ("Academic Content Writer", True),
+])
+def test_is_teaching_role(title, expected):
+    assert is_teaching_role(title) is expected

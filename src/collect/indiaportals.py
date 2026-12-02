@@ -613,7 +613,9 @@ def internshala_cards(page: str) -> list[dict]:
 
 def internshala_job(card: dict, source: Source) -> Job:
     place = card["place"].replace("(Hybrid)", " (Hybrid)")
-    if "work from home" in place.lower():
+    # Work-from-home job cards can have no place at all; their link says it ("/job/detail/remote-part-time-...").
+    if "work from home" in place.lower() or (
+            not place and re.search(r"/detail/(fresher-)?(remote|work-from-home)-", card["href"])):
         place = "Remote (India)"
     pay = card["pay"]
     salary = f"{pay} (stipend)" if card["kind"] == "internship" and pay else pay

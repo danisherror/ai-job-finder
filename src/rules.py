@@ -65,6 +65,39 @@ def is_software_role(title: str, description: str = "") -> bool:
     return len({m.group(0).lower() for m in _CODING_TERMS.finditer(description)}) >= 3
 
 
+# ---------------------------------------------------------------- teaching roles
+
+# A title naming the job as teaching: it counts even with a software word ("Online Coding Faculty").
+_TEACHER = re.compile(r"\b(teach\w*|tutors?|tutoring|faculty|lecturer|educators?|professors?|pgt|tgt|prt)\b", re.I)
+# Other education work; counts only when the title has no software word ("Technical Curriculum Developer,
+# Platform" at a database company is engineering documentation; "CAD Engineer - AI Trainer" is data labelling).
+_EDUCATION_WORK = re.compile(r"\b(trainers?|instructors?|curriculum|instructional design\w*|learning design\w*|"
+                             r"academics?|lesson|pedagog\w*|e-?learning|doubt solv\w*)\b", re.I)
+# "Subject Matter Expert" is usually corporate work (Linux, US healthcare billing); it counts only for a school
+# subject, or on its own ("Subject Matter Expert (SME)" on Internshala is answering students' questions).
+_SME = re.compile(r"\bsubject matter experts?\b", re.I)
+_SUBJECT = re.compile(r"\b(biology|chemistry|physics|math\w*|science|english|hindi|zoology|botany|life sciences?|"
+                      r"commerce|accountancy|economics|k-?12|education\w*|neet|jee|cbse|icse)\b", re.I)
+_ONLY_SME = re.compile(r"\s*subject matter experts?\s*(\(sme\))?\s*", re.I)
+# Edtech "academic counsellor" and admissions roles are sales jobs.
+_NOT_TEACHING = re.compile(r"\b(sales|marketing|recruit\w*|talent acquisition|business development|counsell?or\w*|"
+                           r"admissions?|account (executive|manager|director))\b", re.I)
+
+
+def is_teaching_role(title: str) -> bool:
+    """Teaching, tutoring and education roles: teacher, online tutor, faculty, trainer, curriculum or
+    subject-matter-expert work. Judged from the title only. Selling to schools ("Account Executive, Higher
+    Education") and lead roles (head, principal, director) don't count."""
+    t = title.replace("_", " ")
+    if _NOT_TEACHING.search(t) or title_level(t) == "lead":
+        return False
+    if _TEACHER.search(t):
+        return True
+    if _SOFTWARE.search(t):
+        return False
+    return bool(_EDUCATION_WORK.search(t) or (_SME.search(t) and (_SUBJECT.search(t) or _ONLY_SME.fullmatch(t))))
+
+
 # ---------------------------------------------------------------- graduating students
 
 _BATCH_WORDS = re.compile(r"batch|graduat\w*|passing|pass[- ]?outs?|passed out|class of|campus|cohort|degree|"

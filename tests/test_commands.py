@@ -91,6 +91,33 @@ def test_filters_narrow_the_daily_list_and_latest(conn, chat):  # noqa: F811
     assert store.get_filters(conn, 42) == {}
 
 
+def test_teaching_type_replaces_the_software_lists(conn, chat):  # noqa: F811
+    add_jobs(conn, make_job(20, title="Online Biology Tutor", location_raw="Remote (India)", cities=[],
+                            work_mode="remote"),
+             make_job(21, title="Maths Teacher", location_raw="Pune, India", cities=["Pune"]))
+    store.subscribe(conn, 43, "Arun", None)  # no filters: internships + graduate jobs, as before
+    chat.say(conn, "/filters type teaching")
+    assert "teaching" in chat.texts[0]
+    chat.say(conn, "/filters city remote")
+    assert store.get_filters(conn, 42) == {"type": "teaching", "cities": ["remote"]}
+
+    chat.log = []
+    assert broadcast.send_daily(conn)["sent"] == 2
+    mine, theirs = chat.to(42), chat.to(43)
+    assert "Online Biology Tutor" in mine and "Maths Teacher" not in mine         # remote only
+    assert "Software internships" not in mine and "Engineering Intern" not in mine
+    assert "Tutor" not in theirs and "Teacher" not in theirs and "Engineering Intern" in theirs
+
+    chat.say(conn, "/latest")
+    [(_, table, caption)] = chat.files
+    assert "Teaching" in caption and "Online Biology Tutor" in table and "Engineering Intern" not in table
+    chat.say(conn, "/search maths")                       # searches teaching jobs, not software ones
+    [(_, table, _)] = chat.files
+    assert "Maths Teacher" in table
+    chat.say(conn, "/search maths", chat_id=43)
+    assert chat.files == [] and "No open internships" in chat.texts[0]
+
+
 def test_paused_subscribers_get_no_daily_list_until_they_resume(conn, chat):  # noqa: F811
     chat.say(conn, "/pause 3")
     assert "No daily lists until" in chat.texts[0]

@@ -3,6 +3,9 @@
 Anyone who presses Start in the bot is subscribed. No profile and no AI: everyone gets the same lists, built
 from the same rules as private/exports/india_internships.csv and graduates_2027.csv. An internship goes only
 in the internship list, never in both.
+
+A third list, teaching and education jobs (tutor, teacher, curriculum, ...), goes only to people who choose
+it with /filters type teaching; it then replaces the two software lists.
 """
 
 import csv
@@ -31,7 +34,8 @@ WELCOME = ("👋 <b>Welcome!</b> You're subscribed.\n\n"
            "Every 3 days, by 7 AM IST, you'll get the new <b>software internships</b> and "
            f"<b>jobs for {GRAD_YEAR} graduates</b> open to people in India, from company career sites, "
            "job boards and Indian job portals.\n\n"
-           "Below is everything from the last 2 weeks. /help shows what else I can do.")
+           "Below is everything from the last 2 weeks. /help shows what else I can do.\n"
+           "Want teaching and tutoring jobs instead? Send /filters type teaching")
 HELP = (f"I send new software internships and jobs for {GRAD_YEAR} graduates in India every 3 days, by 7 AM IST.\n\n"
         "<b>Find jobs</b>\n"
         "/latest · the last 2 weeks' jobs as a file\n"
@@ -39,7 +43,7 @@ HELP = (f"I send new software internships and jobs for {GRAD_YEAR} graduates in 
         "/city pune · jobs in a city (or /city remote)\n"
         "/stats · numbers on what's out there\n\n"
         "<b>Your daily list</b>\n"
-        "/filters · only some cities, or only internships / jobs\n"
+        "/filters · only some cities (or remote), only internships / jobs, or teaching jobs instead\n"
         "/watch google · point out a company's new jobs\n"
         "/pause 7 · no lists for 7 days · /resume\n\n"
         "<b>Track</b>\n"
@@ -82,8 +86,8 @@ def _when(r) -> datetime | None:
 
 
 def pick_lists(conn, since: str | None = None, now: datetime | None = None, words: list[str] = (),
-               max_age_days: int = MAX_AGE_DAYS, include_backfill: bool = False) -> tuple[list, list]:
-    """(internships, [(job, reason)] for graduates), newest first; graduates grouped by reason.
+               max_age_days: int = MAX_AGE_DAYS, include_backfill: bool = False) -> tuple[list, list, list]:
+    """(internships, [(job, reason)] for graduates, teaching jobs), newest first; graduates grouped by reason.
     since: only jobs first seen after it. words: each must appear in the title, company or place (for /search).
     include_backfill: also jobs that were already up before a source was first scanned."""
     now = now or datetime.now(timezone.utc)
@@ -106,7 +110,7 @@ def pick_lists(conn, since: str | None = None, now: datetime | None = None, word
                 " || COALESCE(j.cities, '')) LIKE ? ESCAPE '\\'")
         params += (f"%{like}%",)
     rows = conn.execute(sql + " ORDER BY COALESCE(j.posted_at, j.first_seen) DESC", params).fetchall()
-    internships, graduates, seen = [], [], {}
+    internships, graduates, teaching, seen = [], [], [], {}
     for r in rows:
         when = _when(r)
         if when and when < oldest:
@@ -122,6 +126,8 @@ def pick_lists(conn, since: str | None = None, now: datetime | None = None, word
             internships.append(r)
         elif kind == "graduate":
             graduates.append((r, reason))
+        elif kind == "teaching":
+            teaching.append(r)
     order = grad_reason_order()
     graduates.sort(key=lambda rr: order.index(rr[1]))  # stable: newest first inside each group
     more = {key: n for key, n in seen.items() if n}
@@ -131,12 +137,14 @@ def pick_lists(conn, since: str | None = None, now: datetime | None = None, word
             return {**dict(r), "more_places": n} if n else r
         internships = [with_more(r) for r in internships]
         graduates = [(with_more(r), why) for r, why in graduates]
-    return internships, graduates
+        teaching = [with_more(r) for r in teaching]
+    return internships, graduates, teaching
 
 
 # ---------------------------------------------------------------- filters
 
-JOB_TYPES = {"internships": "internships only", "jobs": f"{GRAD_YEAR}-graduate jobs only"}
+JOB_TYPES = {"internships": "internships only", "jobs": f"{GRAD_YEAR}-graduate jobs only",
+             "teaching": "teaching & education jobs instead of software"}
 
 
 def in_city(r, city: str) -> bool:
@@ -145,15 +153,25 @@ def in_city(r, city: str) -> bool:
     return city in json.loads(r["cities"] or "[]") or city.lower() in (r["location_raw"] or "").lower()
 
 
-def apply_filters(internships: list, graduates: list, filters: dict) -> tuple[list, list]:
-    """Keep only the jobs a subscriber asked for: some cities ("remote" counts as one), and/or one list."""
+def same_field(internships: list, graduates: list, teaching: list, filters: dict) -> tuple[list, list, list]:
+    """The lists in a person's field: teaching jobs for those who chose them, else the two software lists."""
+    if filters.get("type") == "teaching":
+        return [], [], teaching
+    return internships, graduates, []
+
+
+def apply_filters(internships: list, graduates: list, teaching: list, filters: dict) -> tuple[list, list, list]:
+    """Keep only the jobs a subscriber asked for: some cities ("remote" counts as one), and/or one list.
+    With no type chosen that is both software lists; teaching jobs only when chosen."""
     cities = filters.get("cities") or []
 
     def wanted(r):
         return not cities or any(in_city(r, c) for c in cities)
     kind = filters.get("type")
+    internships, graduates, teaching = same_field(internships, graduates, teaching, filters)
     return ([r for r in internships if kind != "jobs" and wanted(r)],
-            [(r, why) for r, why in graduates if kind != "internships" and wanted(r)])
+            [(r, why) for r, why in graduates if kind != "internships" and wanted(r)],
+            [r for r in teaching if wanted(r)])
 
 
 def describe_filters(filters: dict) -> str:
@@ -188,13 +206,15 @@ def section(title: str, lines: list[str], total: int, label: str = "new") -> lis
     return messages
 
 
-def jobs_csv(internships: list, graduates: list, url, ids: dict[str, int] | None = None) -> bytes:
-    """Both lists in one spreadsheet, internships first. The id column is the number for /a_<id>."""
+def jobs_csv(internships: list, graduates: list, url, ids: dict[str, int] | None = None,
+             teaching: list = ()) -> bytes:
+    """Every list in one spreadsheet, internships first. The id column is the number for /a_<id>."""
     ids = ids or {}
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(["list", "posted", "company", "title", "location", "why", "apply_url", "id"])
-    rows = [(r, "internship", "") for r in internships] + [(r, f"{GRAD_YEAR} graduates", why) for r, why in graduates]
+    rows = ([(r, "internship", "") for r in internships] + [(r, f"{GRAD_YEAR} graduates", why) for r, why in graduates]
+            + [(r, "teaching", "") for r in teaching])
     for r, kind, why in rows:
         where = place(r)
         if extra := (r["more_places"] if "more_places" in r.keys() else 0):
@@ -204,18 +224,33 @@ def jobs_csv(internships: list, graduates: list, url, ids: dict[str, int] | None
     return out.getvalue().encode("utf-8-sig")  # -sig: Excel then reads ₹, é, etc. correctly
 
 
-def summary(internships: list, graduates: list, label: str) -> str:
+INTERN_TITLE = "💼 Software internships"
+GRAD_TITLE = f"🎓 Jobs for {GRAD_YEAR} graduates"
+TEACHING_TITLE = "📚 Teaching & education jobs"
+
+
+def software_shown(internships: list, graduates: list, teaching: list) -> bool:
+    """Whether the two software lists are shown: always, unless only teaching jobs are in the list."""
+    return bool(internships or graduates or not teaching)
+
+
+def summary(internships: list, graduates: list, label: str, teaching: list = ()) -> str:
     """Counts only: the caption of a CSV sent instead of the job list."""
-    if not internships and not graduates:
+    if not internships and not graduates and not teaching:
         return f"Nothing {label}."
-    return (f"<b>💼 Software internships</b> · {len(internships)} {label}\n"
-            f"<b>🎓 Jobs for {GRAD_YEAR} graduates</b> · {len(graduates)} {label}")
+    lines = []
+    if software_shown(internships, graduates, teaching):
+        lines += [f"<b>{INTERN_TITLE}</b> · {len(internships)} {label}", f"<b>{GRAD_TITLE}</b> · {len(graduates)} {label}"]
+    if teaching:
+        lines.append(f"<b>{TEACHING_TITLE}</b> · {len(teaching)} {label}")
+    return "\n".join(lines)
 
 
-def linker(conn, internships: list, graduates: list):
+def linker(conn, internships: list, graduates: list, teaching: list = ()):
     """(url(job), {job_key: id}): each job's safe apply link, and its number for /a_<id>."""
     hosts = usual_hosts(conn)
-    ids = store.share_ids(conn, [r["job_key"] for r in internships] + [r["job_key"] for r, _ in graduates])
+    ids = store.share_ids(conn, [r["job_key"] for r in internships] + [r["job_key"] for r, _ in graduates]
+                          + [r["job_key"] for r in teaching])
 
     def url(r):
         return safe_apply_url(r["apply_url"], r["source_type"], r["board"], r["ats_id"] or "",
@@ -224,24 +259,30 @@ def linker(conn, internships: list, graduates: list):
 
 
 def build_messages(conn, internships: list, graduates: list, label: str = "new today",
-                   summary_only: bool = False, link=None) -> tuple[list[str], bytes | None]:
+                   summary_only: bool = False, link=None, teaching: list = ()) -> tuple[list[str], bytes | None]:
     """The chat messages listing every job (or, with summary_only, just the counts),
     plus a CSV of them all (None when there are no jobs). link: a linker() result to reuse."""
-    url, ids = link or linker(conn, internships, graduates)
-    table = jobs_csv(internships, graduates, url, ids) if internships or graduates else None
+    url, ids = link or linker(conn, internships, graduates, teaching)
+    table = jobs_csv(internships, graduates, url, ids, teaching) if internships or graduates or teaching else None
     if summary_only:
-        return [summary(internships, graduates, label)], table
-    intern_lines = [job_line(r, url(r), job_id=ids.get(r["job_key"])) for r in internships]
-    grad_lines = [job_line(r, url(r), SHORT_REASON.get(reason), ids.get(r["job_key"])) for r, reason in graduates]
-    messages = (section("💼 Software internships", intern_lines, len(internships), label)
-                + section(f"🎓 Jobs for {GRAD_YEAR} graduates", grad_lines, len(graduates), label))
+        return [summary(internships, graduates, label, teaching)], table
+    messages = []
+    if software_shown(internships, graduates, teaching):
+        intern_lines = [job_line(r, url(r), job_id=ids.get(r["job_key"])) for r in internships]
+        grad_lines = [job_line(r, url(r), SHORT_REASON.get(reason), ids.get(r["job_key"])) for r, reason in graduates]
+        messages += (section(INTERN_TITLE, intern_lines, len(internships), label)
+                     + section(GRAD_TITLE, grad_lines, len(graduates), label))
+    if teaching:
+        lines = [job_line(r, url(r), job_id=ids.get(r["job_key"])) for r in teaching]
+        messages += section(TEACHING_TITLE, lines, len(teaching), label)
     return messages, table
 
 
-def watch_messages(internships: list, graduates: list, companies: list[str], link) -> list[str]:
+def watch_messages(internships: list, graduates: list, companies: list[str], link, teaching: list = ()) -> list[str]:
     """The jobs (from today's new ones) at companies this person watches, or [] if none."""
     url, ids = link
-    rows = [(r, None) for r in internships] + [(r, SHORT_REASON.get(why)) for r, why in graduates]
+    rows = ([(r, None) for r in internships] + [(r, SHORT_REASON.get(why)) for r, why in graduates]
+            + [(r, None) for r in teaching])
     hits = [(r, tag) for r, tag in rows if any(c in r["company"].lower() for c in companies)]
     if not hits:
         return []
@@ -301,22 +342,22 @@ def send_daily(conn, dry_run: bool = False, once_a_day: bool = True) -> dict:
         datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="seconds")
     cutoff = store.now()
     date = datetime.now(tz()).strftime("%a %d %b")
-    internships, graduates = pick_lists(conn, since)
-    if not internships and not graduates:
+    internships, graduates, teaching = pick_lists(conn, since)
+    if not internships and not graduates and not teaching:
         if not dry_run:
             store.set_state(conn, "broadcast_since", cutoff)
         return {"skipped": "no new jobs since the last list"}
     header = (f"☀️ <b>{date}</b>\n<i>Applied to one? Tap the ✅ /a_… under it. /applied lists them, "
               "/filters narrows this list.</i>")
-    link = linker(conn, internships, graduates)
+    link = linker(conn, internships, graduates, teaching)
     subscribers = [r for r in store.all_subscribers(conn) if r["active"]]
     if dry_run:
-        messages, table = build_messages(conn, internships, graduates, link=link)
-        print(f"--- morning list for {len(subscribers)} subscriber(s) (dry run, no filters)")
+        messages, table = build_messages(conn, internships, graduates, link=link, teaching=teaching)
+        print(f"--- morning list for {len(subscribers)} subscriber(s) (dry run, every list)")
         for m in [header] + messages:
             print("\n" + m)
         if table:
-            print(f"\n[attached {csv_name()}: {len(internships) + len(graduates)} jobs]")
+            print(f"\n[attached {csv_name()}: {len(internships) + len(graduates) + len(teaching)} jobs]")
         return {"subscribers": len(subscribers), "sent": 0, "failed": 0, "dry_run": True}
     # Saved before sending: a crash mid-way means some people miss one list, never that everyone gets two.
     store.set_state(conn, "broadcast_since", cutoff)
@@ -329,18 +370,20 @@ def send_daily(conn, dry_run: bool = False, once_a_day: bool = True) -> dict:
             paused += 1
             continue
         key = sub["filters"] or ""
+        filters = json.loads(key) if key else {}
         if key not in lists:
-            filters = json.loads(key) if key else {}
-            mine_i, mine_g = apply_filters(internships, graduates, filters)
-            if mine_i or mine_g:
-                messages, table = build_messages(conn, mine_i, mine_g, link=link)
-                caption = f"📄 All {len(mine_i) + len(mine_g)} new jobs" + (" for your /filters" if filters else "")
+            mine_i, mine_g, mine_t = apply_filters(internships, graduates, teaching, filters)
+            if mine_i or mine_g or mine_t:
+                messages, table = build_messages(conn, mine_i, mine_g, link=link, teaching=mine_t)
+                caption = (f"📄 All {len(mine_i) + len(mine_g) + len(mine_t)} new jobs"
+                           + (" for your /filters" if filters else ""))
                 lists[key] = (messages, (csv_name(), table, caption))
             else:
                 lists[key] = ([f"Nothing new today for your filters ({e(describe_filters(filters))}). "
                                "Change them with /filters."], None)
         messages, document = lists[key]
-        alerts = watch_messages(internships, graduates, watched.get(sub["chat_id"], []), link)
+        mine = same_field(internships, graduates, teaching, filters)
+        alerts = watch_messages(mine[0], mine[1], watched.get(sub["chat_id"], []), link, mine[2])
         if send_to(conn, sub["chat_id"], [header] + alerts + messages, document):
             sent += 1
         else:
@@ -349,9 +392,9 @@ def send_daily(conn, dry_run: bool = False, once_a_day: bool = True) -> dict:
 
 
 def send_jobs_file(conn, chat_id: int, internships: list, graduates: list, filename: str, title: str,
-                   label: str, intro: str | None = None, empty: str | None = None) -> bool:
+                   label: str, intro: str | None = None, empty: str | None = None, teaching: list = ()) -> bool:
     """A list of jobs as one CSV with the counts in its caption; a short message instead when there are none."""
-    [counts], table = build_messages(conn, internships, graduates, label=label, summary_only=True)
+    [counts], table = build_messages(conn, internships, graduates, label=label, summary_only=True, teaching=teaching)
     first = [intro] if intro else []
     if not table:
         return send_to(conn, chat_id, first + [empty or f"{title}\n{counts}"])
@@ -361,6 +404,7 @@ def send_jobs_file(conn, chat_id: int, internships: list, graduates: list, filen
 def send_latest(conn, chat_id: int, intro: str | None = None) -> bool:
     """The last 2 weeks' jobs (narrowed by the person's /filters) as one CSV file, after an optional intro."""
     filters = store.get_filters(conn, chat_id)
-    internships, graduates = apply_filters(*pick_lists(conn), filters)
+    internships, graduates, teaching = apply_filters(*pick_lists(conn), filters)
     title = f"🔎 Your filters: {e(describe_filters(filters))}" if filters else ""
-    return send_jobs_file(conn, chat_id, internships, graduates, "latest_jobs", title, "in the last 2 weeks", intro)
+    return send_jobs_file(conn, chat_id, internships, graduates, "latest_jobs", title, "in the last 2 weeks", intro,
+                          teaching=teaching)

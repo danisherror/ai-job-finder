@@ -9,8 +9,8 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from src import broadcast, health, store
-from src.broadcast import (GRAD_YEAR, SEARCH_DAYS, apply_filters, describe_filters, pick_lists, send_jobs_file,
-                           send_latest, send_to)
+from src.broadcast import (GRAD_YEAR, SEARCH_DAYS, apply_filters, describe_filters, pick_lists, same_field,
+                           send_jobs_file, send_latest, send_to)
 from src.digest import _date, e, safe_apply_url, tz, usual_hosts
 from src.normalize import indian_cities
 
@@ -21,7 +21,9 @@ MAX_SEARCH_WORDS = 5
 NOT_SUBSCRIBED = "You're not subscribed. Send /start first."
 TYPE_WORDS = {"internships": "internships", "internship": "internships", "intern": "internships",
               "interns": "internships", "jobs": "jobs", "job": "jobs", "graduate": "jobs", "graduates": "jobs",
-              "grad": "jobs", str(GRAD_YEAR): "jobs", "both": "both", "all": "both", "any": "both"}
+              "grad": "jobs", str(GRAD_YEAR): "jobs", "both": "both", "all": "both", "any": "both",
+              "teaching": "teaching", "teacher": "teaching", "teach": "teaching", "tutor": "teaching",
+              "tutoring": "teaching", "education": "teaching"}
 
 
 def parse_cities(text: str) -> list[str]:
@@ -66,11 +68,14 @@ def cmd_search(conn, chat_id, arg, message):
         send_to(conn, chat_id, ["Send what to look for after /search, for example:\n"
                                 "/search react\n/search google\n/search data intern"])
         return
-    internships, graduates = pick_lists(conn, words=words, max_age_days=SEARCH_DAYS, include_backfill=True)
+    # Searches the person's field: teaching jobs if they chose them with /filters, else the software lists.
+    internships, graduates, teaching = same_field(
+        *pick_lists(conn, words=words, max_age_days=SEARCH_DAYS, include_backfill=True),
+        store.get_filters(conn, chat_id))
     title = f"🔎 <b>{e(' '.join(words))}</b>"
     send_jobs_file(conn, chat_id, internships, graduates, "search", title, f"in the last {SEARCH_DAYS} days",
-                   empty=f"{title}\nNo open internships or {GRAD_YEAR}-graduate jobs match that "
-                         f"(last {SEARCH_DAYS} days). Try fewer or other words.")
+                   empty=f"{title}\nNo open {field_name(conn, chat_id)} match that "
+                         f"(last {SEARCH_DAYS} days). Try fewer or other words.", teaching=teaching)
 
 
 def cmd_city(conn, chat_id, arg, message):
@@ -79,12 +84,20 @@ def cmd_city(conn, chat_id, arg, message):
         send_to(conn, chat_id, ["Send a city after /city, for example:\n/city bangalore\n/city pune hyderabad\n"
                                 "/city remote" + (f"\n\nI don't know “{e(arg)}” as a city in India." if arg else "")])
         return
-    internships, graduates = apply_filters(
-        *pick_lists(conn, max_age_days=SEARCH_DAYS, include_backfill=True), {"cities": cities})
+    field = {"type": "teaching"} if store.get_filters(conn, chat_id).get("type") == "teaching" else {}
+    internships, graduates, teaching = apply_filters(
+        *pick_lists(conn, max_age_days=SEARCH_DAYS, include_backfill=True), {"cities": cities, **field})
     title = f"📍 <b>{e(', '.join(cities))}</b>"
     send_jobs_file(conn, chat_id, internships, graduates, "city", title, f"in the last {SEARCH_DAYS} days",
-                   empty=f"{title}\nNo open internships or {GRAD_YEAR}-graduate jobs there "
-                         f"in the last {SEARCH_DAYS} days.")
+                   empty=f"{title}\nNo open {field_name(conn, chat_id)} there "
+                         f"in the last {SEARCH_DAYS} days.", teaching=teaching)
+
+
+def field_name(conn, chat_id: int) -> str:
+    """What this person's searches look through, for "nothing found" messages."""
+    if store.get_filters(conn, chat_id).get("type") == "teaching":
+        return "teaching or education jobs"
+    return f"internships or {GRAD_YEAR}-graduate jobs"
 
 
 def my_settings(conn, chat_id: int) -> list[str]:
@@ -109,8 +122,8 @@ def my_settings(conn, chat_id: int) -> list[str]:
 def stats_messages(conn, owner: bool = False, chat_id: int | None = None) -> list[str]:
     """Numbers on the jobs of the last 2 weeks, then the person's own settings (with chat_id);
     the owner also sees how subscribers use the bot."""
-    internships, graduates = pick_lists(conn)
-    rows = internships + [r for r, _ in graduates]
+    internships, graduates, teaching = pick_lists(conn)
+    rows = internships + [r for r, _ in graduates] + teaching
     week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(timespec="seconds")
     new = sum(r["first_seen"] > week_ago for r in rows)
     companies = Counter(r["company"] for r in rows).most_common(5)
@@ -122,6 +135,7 @@ def stats_messages(conn, owner: bool = False, chat_id: int | None = None) -> lis
     lines = ["📊 <b>Open jobs from the last 2 weeks</b>",
              f"💼 Software internships: {len(internships)}",
              f"🎓 Jobs for {GRAD_YEAR} graduates: {len(graduates)}",
+             f"📚 Teaching & education: {len(teaching)} (/filters type teaching)",
              f"🆕 New in the last 7 days: {new}",
              f"🏠 Remote: {remote}",
              "",
@@ -151,7 +165,8 @@ def cmd_stats(conn, chat_id, arg, message):
 
 FILTERS_HELP = ("/filters city bangalore pune · only these cities (add remote for remote jobs)\n"
                 "/filters city any · every city again\n"
-                f"/filters type internships · or jobs (for {GRAD_YEAR} graduates), or both\n"
+                f"/filters type internships · or jobs (for {GRAD_YEAR} graduates), or both (the default)\n"
+                "/filters type teaching · teaching, tutoring and education jobs instead of software\n"
                 "/filters reset · remove all filters")
 
 
@@ -171,7 +186,8 @@ def cmd_filters(conn, chat_id, arg, message):
             return
     elif what == "type":
         if rest.lower() not in TYPE_WORDS:
-            send_to(conn, chat_id, ["Send /filters type internships, /filters type jobs or /filters type both"])
+            send_to(conn, chat_id, ["Send /filters type internships, /filters type jobs, /filters type both "
+                                    "or /filters type teaching"])
             return
         filters["type"] = TYPE_WORDS[rest.lower()]
     elif what in ("reset", "clear", "off"):
@@ -231,10 +247,10 @@ def cmd_watch(conn, chat_id, arg, message):
         send_to(conn, chat_id, [f"You can watch up to {MAX_WATCHES} companies. /unwatch one first."])
         return
     store.add_watch(conn, chat_id, company)
-    internships, graduates = pick_lists(conn, words=[company], max_age_days=SEARCH_DAYS, include_backfill=True)
-    open_now = sum(company in r["company"].lower() for r in internships + [r for r, _ in graduates])
+    internships, graduates, teaching = pick_lists(conn, words=[company], max_age_days=SEARCH_DAYS, include_backfill=True)
+    open_now = sum(company in r["company"].lower() for r in internships + [r for r, _ in graduates] + teaching)
     names = companies_like(conn, company)
-    text = f"🔔 Watching <b>{e(company)}</b>. Their new internships and {GRAD_YEAR}-graduate jobs will be at the top of your daily list."
+    text = f"🔔 Watching <b>{e(company)}</b>. Their new {field_name(conn, chat_id)} will be at the top of your daily list."
     if names:
         text += f"\nMatches companies like {e(', '.join(names))}."
         if open_now:
